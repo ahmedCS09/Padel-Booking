@@ -3,9 +3,14 @@ import { Server } from "socket.io";
 let io = null;
 
 export const initSocket = (httpServer) => {
+    const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
+        .split(",")
+        .map((origin) => origin.trim().replace(/\/+$/, ""))
+        .filter(Boolean);
+
     io = new Server(httpServer, {
         cors: {
-            origin: process.env.CLIENT_URL || "http://localhost:5173",
+            origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
             methods: ["GET", "POST"],
             credentials: true,
         },

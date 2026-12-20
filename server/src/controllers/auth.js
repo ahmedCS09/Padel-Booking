@@ -43,7 +43,8 @@ export const registerUser = async (req, res) => {
         if (existingUser.rows.length > 0) {
             return res.status(400).json({ message: "User already exists" })
         }
-        const hashedPassword = await bcrypt.hash(password, Number(process.env.SALT_ROUNDS))
+        const saltRounds = Number(process.env.SALT_ROUNDS) || 10
+        const hashedPassword = await bcrypt.hash(password, saltRounds)
         
         let role = "user";
         let adminCode = null;
@@ -108,10 +109,12 @@ export const loginUser = async (req, res) => {
 
         const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: expiresIn })
 
+        const isProduction = process.env.NODE_ENV === "production"
+
         res.cookie("jwt", token, {
             httpOnly: true,
-            secure: process.env.NODE_ENV === "production",
-            sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
+            secure: isProduction,
+            sameSite: isProduction ? "none" : "lax",
             maxAge: expiresIn === "7d" ? 7 * 24 * 60 * 60 * 1000 : 1 * 24 * 60 * 60 * 1000
         })
 
@@ -143,11 +146,13 @@ export const getCurrentUser = async (req, res) => {
 
 export const logoutUser = async (req, res) => {
     try {
+        const isProduction = process.env.NODE_ENV === "production"
+
         // Clear the cookie with the matching options used when setting it
         res.clearCookie("jwt", {
             httpOnly: true,
-            secure: process.env.NODE_ENV === "production",
-            sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax"
+            secure: isProduction,
+            sameSite: isProduction ? "none" : "lax"
         });
 
         res.status(200).json({ message: "User logged out successfully" })
