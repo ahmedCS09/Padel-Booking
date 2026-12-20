@@ -11,7 +11,8 @@ import { handleStripeWebhook } from "./controllers/payment.js";
 import tournamentRoutes from "./routes/tournamentRoutes.js";
 import { createServer } from "http";
 import { initSocket } from "./socket/socket.js";
-import "./jobs/bookingStatusJob.js";
+import { initDb } from "./db/initDb.js";
+import { startBookingStatusJob } from "./jobs/bookingStatusJob.js";
 import swaggerUi from "swagger-ui-express";
 import swaggerJsdoc from "swagger-jsdoc";
 import path from "path";
@@ -91,6 +92,17 @@ app.use("/api/shop", shopRoutes);
 app.use("/api/payment", paymentRoutes);
 app.use("/api/tournament", tournamentRoutes);
 
-httpServer.listen(PORT, () => {
-    console.log(`Server is running on port ${PORT}`);
-});
+const startServer = async () => {
+    try {
+        await initDb();
+        startBookingStatusJob();
+        httpServer.listen(PORT, () => {
+            console.log(`Server is running on port ${PORT}`);
+        });
+    } catch (error) {
+        console.error("Failed to initialize database or start server:", error);
+        process.exit(1);
+    }
+};
+
+startServer();
