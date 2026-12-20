@@ -3,7 +3,7 @@ import { Server } from "socket.io";
 let io = null;
 
 export const initSocket = (httpServer) => {
-    const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
+    const allowedOrigins = (process.env.CLIENT_URL || "https://padel-booking-frontend.onrender.com,http://localhost:5173")
         .split(",")
         .map((origin) => origin.trim().replace(/\/+$/, ""))
         .filter(Boolean);
