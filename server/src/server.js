@@ -60,16 +60,24 @@ const swaggerSpec = swaggerJsdoc({
         },
         servers: [
             {
+                url: "/",
+                description: "Current server",
+            },
+            {
                 url: `http://localhost:${PORT}`,
-                description: "API server",
+                description: "Local server",
             },
         ],
         tags: [
+            { name: "Health" },
             { name: "Users" },
+            { name: "Upload" },
             { name: "Courts" },
+            { name: "Bookings" },
             { name: "Tournaments" },
             { name: "Products" },
             { name: "Cart" },
+            { name: "Payments" },
             { name: "Orders" },
         ],
         components: {
