@@ -3,6 +3,7 @@ import pool from "../config/db.js";
 import Joi from "joi";
 import { sendEmail } from "../config/sendEmail.js";
 import { isSlotTaken } from "../utils/bookingSlots.js";
+import { getBookingPrice } from "../utils/courtPricing.js";
 
 const CODSchema = Joi.object({
     name: Joi.string().trim().min(2).max(100).required(),
@@ -118,6 +119,9 @@ export const confirmStripeOrder = async (req, res) => {
         const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
         if (intent.status !== "succeeded") {
             return res.status(400).json({ message: "Payment not completed" });
+        }
+        if (intent.metadata?.type || intent.metadata?.userId !== String(userId)) {
+            return res.status(400).json({ message: "This payment does not match the order" });
         }
 
         await client.query("BEGIN");
@@ -618,7 +622,9 @@ export const getOrderById = async (req, res) => {
             `SELECT * FROM orders WHERE id = $1`,
             [orderId]
         );
-        if (orderRes.rows.length === 0) {
+        const isAllowed = req.user.role === "admin" ||
+            Number(orderRes.rows[0]?.user_id) === Number(req.user.id);
+        if (orderRes.rows.length === 0 || !isAllowed) {
             return res.status(404).json({ message: "Order not found" });
         }
 
@@ -736,7 +742,14 @@ export const confirmStripeCourtBooking = async (req, res) => {
             });
         }
 
-        if (slotTaken) {
+        // The amount was chosen by the client, so check it against the real price
+        const price = getBookingPrice(date, timeSlot);
+        const isWrongAmount = price === null || intent.amount !== price * 100;
+
+        if (slotTaken || isWrongAmount) {
+            const reason = slotTaken
+                ? "This slot was just booked by someone else"
+                : "The amount paid does not match the price of this slot";
             await client.query("ROLLBACK");
             try {
                 await stripe.refunds.create(
@@ -744,13 +757,13 @@ export const confirmStripeCourtBooking = async (req, res) => {
                     { idempotencyKey: `slot-taken-${intent.id}` }
                 );
             } catch (refundError) {
-                console.error("Slot-taken Stripe refund failed:", refundError);
+                console.error("Rejected booking Stripe refund failed:", refundError);
                 return res.status(500).json({
-                    message: "This slot was just booked by someone else and the refund could not be confirmed. Please contact support."
+                    message: `${reason} and the refund could not be confirmed. Please contact support.`
                 });
             }
             return res.status(409).json({
-                message: "This slot was just booked by someone else. Your payment has been refunded."
+                message: `${reason}. Your payment has been refunded.`
             });
         }
 

@@ -194,7 +194,7 @@ export const getCartItems = async (req, res) => {
 export const removeFromCart = async (req, res) => {
     try {
         const { id } = req.params;
-        const result = await pool.query("DELETE FROM cart WHERE id = $1 RETURNING *", [id]);
+        const result = await pool.query("DELETE FROM cart WHERE id = $1 AND user_id = $2 RETURNING *", [id, req.user.id]);
         if (result.rows.length === 0) {
             return res.status(404).json({ message: "Cart item not found" });
         }
@@ -212,7 +212,7 @@ export const updateCartQuantity = async (req, res) => {
 
         const qty = parseInt(quantity, 10);
         if (isNaN(qty) || qty <= 0) {
-            await pool.query("DELETE FROM cart WHERE id = $1", [id]);
+            await pool.query("DELETE FROM cart WHERE id = $1 AND user_id = $2", [id, req.user.id]);
             return res.status(200).json({ message: "Item removed from cart" });
         }
 
@@ -221,10 +221,11 @@ export const updateCartQuantity = async (req, res) => {
              SET quantity = $1
              FROM products AS p
              WHERE c.id = $2
+               AND c.user_id = $3
                AND p.id = c.product_id
                AND p.quantity >= $1
              RETURNING c.*`,
-            [qty, id]
+            [qty, id, req.user.id]
         );
         if (result.rows.length === 0) {
             return res.status(409).json({ message: "Requested quantity exceeds available stock." });

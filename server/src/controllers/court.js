@@ -3,6 +3,7 @@ import joi from "joi";
 import { createNotification } from "../services/notificationService.js";
 import { sendEmail } from "../config/sendEmail.js";
 import { isSlotTaken } from "../utils/bookingSlots.js";
+import { getBookingPrice } from "../utils/courtPricing.js";
 
 const courtSchema = joi.object({
   name: joi.string().required().min(3),
@@ -210,20 +211,17 @@ export const courtBooking = async (req, res) => {
       gender,
       ageRange,
       playerLimit,
-      skillLevel,
-      paymentMethod,
-      paymentStatus,
-      totalPrice
+      skillLevel
     } = req.body;
 
     if (!courtId || !date || !timeSlot) {
       return res.status(400).json({ message: "Court, date and time slot are required" });
     }
 
-    let finalPrice = totalPrice;
-    if (!finalPrice) {
-      const priceRes = await pool.query("SELECT price FROM courts WHERE id = $1", [courtId]);
-      finalPrice = priceRes.rows[0]?.price;
+    // Never trust a price or payment status sent by the client
+    const finalPrice = getBookingPrice(date, timeSlot);
+    if (finalPrice === null) {
+      return res.status(400).json({ message: "Invalid date or time slot" });
     }
 
     client = await pool.connect();
@@ -237,7 +235,7 @@ export const courtBooking = async (req, res) => {
     const result = await client.query(
       `INSERT INTO court_bookings
        (user_id, court_id, date, time_slot, duration, match_type, gender, age_range, player_limit, skill_level, status, payment_method, payment_status, total_price)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'confirmed', $11, $12, $13)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'confirmed', 'cash_on_visit', 'pending', $11)
        RETURNING *`,
       [
         userId || null,
@@ -250,9 +248,7 @@ export const courtBooking = async (req, res) => {
         ageRange,
         playerLimit,
         skillLevel || null,
-        paymentMethod || 'cash_on_visit',
-        paymentStatus || 'pending',
-        finalPrice || 0
+        finalPrice
       ]
     );
 
@@ -389,7 +385,7 @@ export const getAllBookings = async (req, res) => {
 
 export const getMyBookings = async (req, res) => {
   try {
-    const { id } = req.params;
+    const { userId } = req.params;
     const result = await pool.query(`
       SELECT 
         cb.*,
@@ -403,7 +399,7 @@ export const getMyBookings = async (req, res) => {
       LEFT JOIN courts c ON cb.court_id = c.id
       WHERE cb.user_id = $1
       ORDER BY cb.created_at DESC
-    `, [id]);
+    `, [userId]);
     return res.status(200).json(result.rows);
   } catch (error) {
     console.error("getMyBookings error:", error);
@@ -419,22 +415,13 @@ export const getBookingsByCourtId = async (req, res) => {
       return res.status(400).json({ message: "Court ID is required" });
     }
 
+    // Public: only what is needed to show free slots, never who booked them.
+    // The mobile app uses user_id to recognise its own booking.
     const result = await pool.query(`
-      SELECT 
-        cb.*,
-        c.name as court_name,
-        c.venue as court_venue,
-        c.image_url as court_image,
-        c.price as court_price,
-        c.environment as court_environment,
-        c.surface as court_surface,
-        u.name as user_name,
-        u.email as user_email
-      FROM court_bookings cb
-      LEFT JOIN courts c ON cb.court_id = c.id
-      LEFT JOIN users u ON cb.user_id = u.id
-      WHERE cb.court_id = $1
-      ORDER BY cb.created_at DESC
+      SELECT id, court_id, user_id, date, time_slot, duration, status
+      FROM court_bookings
+      WHERE court_id = $1
+      ORDER BY created_at DESC
     `, [id]);
     return res.status(200).json(result.rows);
   } catch (error) {
@@ -443,17 +430,21 @@ export const getBookingsByCourtId = async (req, res) => {
   }
 }
 
+// Admins may change any booking; players only their own.
+const OWNER_CLAUSE = "($2::boolean OR user_id = $3)";
+const ownerParams = (req) => [req.user.role === "admin", req.user.id];
+
 export const cancelBooking = async (req, res) => {
   try {
     const { id } = req.params;
     const { cancelReason } = req.body || {};
 
-    let query = "UPDATE court_bookings SET status = 'cancelled' WHERE id = $1 RETURNING *";
-    let params = [id];
+    let query = "UPDATE court_bookings SET status = 'cancelled' WHERE id = $1 AND " + OWNER_CLAUSE + " RETURNING *";
+    let params = [id, ...ownerParams(req)];
 
     if (cancelReason && cancelReason.trim()) {
-      query = "UPDATE court_bookings SET status = 'cancelled', cancel_reason = $2 WHERE id = $1 RETURNING *";
-      params = [id, cancelReason.trim()];
+      query = "UPDATE court_bookings SET status = 'cancelled', cancel_reason = $4 WHERE id = $1 AND " + OWNER_CLAUSE + " RETURNING *";
+      params = [id, ...ownerParams(req), cancelReason.trim()];
     }
 
     const result = await pool.query(query, params);
@@ -489,8 +480,8 @@ export const addCancelReason = async (req, res) => {
     const { id } = req.params;
     const { cancelReason } = req.body;
     const result = await pool.query(
-      "UPDATE court_bookings SET cancel_reason = $1 WHERE id = $2 RETURNING *",
-      [cancelReason, id]
+      `UPDATE court_bookings SET cancel_reason = $4 WHERE id = $1 AND ${OWNER_CLAUSE} RETURNING *`,
+      [id, ...ownerParams(req), cancelReason]
     );
     if (result.rows.length === 0) {
       return res.status(404).json({ message: "Booking not found" });

@@ -275,7 +275,8 @@ export const sendTournamentInvites = async (req, res) => {
             });
         }
 
-        const { emails, tournamentId, inviterId } = value;
+        const { emails, tournamentId } = value;
+        const inviterId = req.user.id;
 
         // 1. Check whether tournament exists
         const tournamentRes = await pool.query(

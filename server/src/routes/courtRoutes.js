@@ -12,28 +12,29 @@ import {
   addCancelReason,
   getBookingsByCourtId
 } from "../controllers/court.js";
+import { verifyToken, requireAdmin, requireSelf } from "../middlewares/auth.js";
 
 const router = express.Router();
 
 // Specific routes first
-router.post("/createCourt", createCourt);
+router.post("/createCourt", verifyToken, requireAdmin, createCourt);
 router.get("/getAllCourts", getAllCourts);
 
-router.get("/getAllBookings", getAllBookings);
-router.get("/getMyBookings/:id", getMyBookings);
+router.get("/getAllBookings", verifyToken, requireAdmin, getAllBookings);
+router.get("/getMyBookings/:userId", verifyToken, requireSelf, getMyBookings);
 router.get("/getBookingsByCourtId/:id", getBookingsByCourtId);
-router.put("/cancelBooking/:id", cancelBooking);
-router.post("/:courtId/bookings", courtBooking);
-router.post("/:userId/:courtId/bookings", courtBooking);
-router.post("/addCancelReason/:id", addCancelReason);
+router.put("/cancelBooking/:id", verifyToken, cancelBooking);
+router.post("/:courtId/bookings", verifyToken, requireSelf, courtBooking);
+router.post("/:userId/:courtId/bookings", verifyToken, requireSelf, courtBooking);
+router.post("/addCancelReason/:id", verifyToken, addCancelReason);
 
 router.get("/getCourtById/:id", getCourtById);
-router.put("/updateCourt/:id", updateCourt);
-router.delete("/deleteCourt/:id", deleteCourt);
+router.put("/updateCourt/:id", verifyToken, requireAdmin, updateCourt);
+router.delete("/deleteCourt/:id", verifyToken, requireAdmin, deleteCourt);
 
 // Generic catch-all /:id routes last
 router.get("/:id", getCourtById);
-router.put("/:id", updateCourt);
-router.delete("/:id", deleteCourt);
+router.put("/:id", verifyToken, requireAdmin, updateCourt);
+router.delete("/:id", verifyToken, requireAdmin, deleteCourt);
 
 export default router;

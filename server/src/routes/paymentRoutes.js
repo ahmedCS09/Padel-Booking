@@ -12,30 +12,30 @@ import {
     confirmStripeTournamentPayment,
     getOrderById
 } from "../controllers/payment.js";
-import { verifyToken } from "../middlewares/auth.js";
+import { verifyToken, requireAdmin, requireSelf } from "../middlewares/auth.js";
 
 const router = express.Router();
 
 // Stripe Shop & Order routes
-router.post("/createPaymentIntent", createPaymentIntent);
-router.post("/confirmStripeOrder", confirmStripeOrder);
-router.post("/createOrderCOD", createOrderCOD);
+router.post("/createPaymentIntent", verifyToken, requireSelf, createPaymentIntent);
+router.post("/confirmStripeOrder", verifyToken, requireSelf, confirmStripeOrder);
+router.post("/createOrderCOD", verifyToken, requireSelf, createOrderCOD);
 
 // Stripe Court Booking routes
-router.post("/createCourtPaymentIntent", createCourtPaymentIntent);
-router.post("/confirmStripeCourtBooking", confirmStripeCourtBooking);
+router.post("/createCourtPaymentIntent", verifyToken, requireSelf, createCourtPaymentIntent);
+router.post("/confirmStripeCourtBooking", verifyToken, requireSelf, confirmStripeCourtBooking);
 
 // Stripe Tournament Registration routes
-router.post("/createTournamentPaymentIntent", createTournamentPaymentIntent);
-router.post("/confirmStripeTournamentPayment", confirmStripeTournamentPayment);
+router.post("/createTournamentPaymentIntent", verifyToken, requireSelf, createTournamentPaymentIntent);
+router.post("/confirmStripeTournamentPayment", verifyToken, requireSelf, confirmStripeTournamentPayment);
 
 // Orders management routes (supports GET, PUT, POST)
-router.get("/getAllOrders", getAllOrders);
-router.post("/getAllOrders", getAllOrders);
-router.get("/getMyOrders/:userId", getMyOrders);
-router.get("/getMyOrders", getMyOrders);
-router.post("/getMyOrders", getMyOrders);
-router.get("/getOrderById/:orderId", getOrderById);
+router.get("/getAllOrders", verifyToken, requireAdmin, getAllOrders);
+router.post("/getAllOrders", verifyToken, requireAdmin, getAllOrders);
+router.get("/getMyOrders/:userId", verifyToken, requireSelf, getMyOrders);
+router.get("/getMyOrders", verifyToken, requireSelf, getMyOrders);
+router.post("/getMyOrders", verifyToken, requireSelf, getMyOrders);
+router.get("/getOrderById/:orderId", verifyToken, getOrderById);
 router.put("/updateStatus/:orderId", verifyToken, updateStatus);
 router.put("/updateStatus", verifyToken, updateStatus);
 router.post("/updateStatus", verifyToken, updateStatus);

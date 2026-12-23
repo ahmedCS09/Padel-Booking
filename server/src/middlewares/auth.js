@@ -19,3 +19,20 @@ export const verifyToken = (req, res, next) => {
         return res.status(403).json({ message: "Invalid or expired token." })
     }
 }
+
+// Must run after verifyToken
+export const requireAdmin = (req, res, next) => {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ message: "Admin access required." })
+    }
+    next()
+}
+
+// Rejects a request that names another user's ID. Must run after verifyToken.
+export const requireSelf = (req, res, next) => {
+    const ids = [req.params?.userId, req.body?.userId, req.query?.userId, req.body?.inviterId]
+    if (ids.some((id) => id != null && String(id) !== String(req.user?.id))) {
+        return res.status(403).json({ message: "You can only access your own account." })
+    }
+    next()
+}
