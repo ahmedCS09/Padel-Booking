@@ -2,6 +2,7 @@ import pool from "../config/db.js"
 import joi from "joi";
 import { createNotification } from "../services/notificationService.js";
 import { sendEmail } from "../config/sendEmail.js";
+import { isSlotTaken } from "../utils/bookingSlots.js";
 
 const courtSchema = joi.object({
   name: joi.string().required().min(3),
@@ -197,6 +198,7 @@ const buildBookingEmailHtml = ({
 `;
 
 export const courtBooking = async (req, res) => {
+  let client;
   try {
     const courtId = req.params.courtId || req.body.courtId;
     const userId = req.params.userId || req.body.userId || req.user?.id;
@@ -214,12 +216,25 @@ export const courtBooking = async (req, res) => {
       totalPrice
     } = req.body;
 
-    let finalPrice = totalPrice;
-    if (!finalPrice && courtId) {
-      const courtRes = await pool.query("SELECT price FROM courts WHERE id = $1", [courtId]);
+    if (!courtId || !date || !timeSlot) {
+      return res.status(400).json({ message: "Court, date and time slot are required" });
     }
 
-    const result = await pool.query(
+    let finalPrice = totalPrice;
+    if (!finalPrice) {
+      const priceRes = await pool.query("SELECT price FROM courts WHERE id = $1", [courtId]);
+      finalPrice = priceRes.rows[0]?.price;
+    }
+
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    if (await isSlotTaken(client, { courtId, date, timeSlot })) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ message: "This time slot is already booked. Please pick another one." });
+    }
+
+    const result = await client.query(
       `INSERT INTO court_bookings
        (user_id, court_id, date, time_slot, duration, match_type, gender, age_range, player_limit, skill_level, status, payment_method, payment_status, total_price)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'confirmed', $11, $12, $13)
@@ -240,6 +255,10 @@ export const courtBooking = async (req, res) => {
         finalPrice || 0
       ]
     );
+
+    await client.query("COMMIT");
+    client.release();
+    client = null;
 
     const booking = result.rows[0];
     const userRes = userId
@@ -335,8 +354,11 @@ export const courtBooking = async (req, res) => {
       booking,
     });
   } catch (error) {
+    await client?.query("ROLLBACK").catch(() => {});
     console.error("Court booking error:", error);
     return res.status(500).json({ message: "Failed to book court" });
+  } finally {
+    client?.release();
   }
 };
 

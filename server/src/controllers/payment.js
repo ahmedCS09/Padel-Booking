@@ -2,6 +2,7 @@ import Stripe from "stripe";
 import pool from "../config/db.js";
 import Joi from "joi";
 import { sendEmail } from "../config/sendEmail.js";
+import { isSlotTaken } from "../utils/bookingSlots.js";
 
 const CODSchema = Joi.object({
     name: Joi.string().trim().min(2).max(100).required(),
@@ -244,7 +245,8 @@ export const handleStripeWebhook = async (req, res) => {
         const intent = event.data.object;
         const userId = intent.metadata?.userId;
 
-        if (userId) {
+        // Court and tournament payments set a type; only shop orders use the cart.
+        if (userId && !intent.metadata?.type) {
             const client = await pool.connect();
             try {
                 await client.query("BEGIN");
@@ -694,15 +696,63 @@ export const confirmStripeCourtBooking = async (req, res) => {
         }
 
         // 1. Verify directly with Stripe that payment succeeded
-        const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+        const intent = await stripe.paymentIntents.retrieve(paymentIntentId, {
+            expand: ["latest_charge"]
+        });
         if (intent.status !== "succeeded") {
             return res.status(400).json({ message: "Payment has not succeeded" });
+        }
+        if (
+            intent.metadata?.type !== "court_booking" ||
+            intent.metadata?.courtId !== String(courtId) ||
+            intent.metadata?.userId !== String(userId || "")
+        ) {
+            return res.status(400).json({ message: "This payment does not match the booking" });
+        }
+        if (intent.latest_charge?.refunded) {
+            return res.status(409).json({ message: "This payment was already refunded. Please book again." });
+        }
+
+        const totalAmount = (intent.amount / 100).toFixed(2);
+        const { date, timeSlot, duration, matchType, gender, ageRange, playerLimit, skillLevel } = bookingData || {};
+        if (!date || !timeSlot) {
+            return res.status(400).json({ message: "Booking date and time slot are required" });
         }
 
         await client.query("BEGIN");
 
-        const totalAmount = (intent.amount / 100).toFixed(2);
-        const { date, timeSlot, duration, matchType, gender, ageRange, playerLimit, skillLevel } = bookingData || {};
+        const slotTaken = await isSlotTaken(client, { courtId, date, timeSlot });
+
+        // The same payment may be confirmed again if the first reply was lost
+        const existing = await client.query(
+            "SELECT * FROM court_bookings WHERE stripe_payment_intent_id = $1",
+            [intent.id]
+        );
+        if (existing.rows.length > 0) {
+            await client.query("ROLLBACK");
+            return res.status(200).json({
+                message: "Court booking already confirmed",
+                booking: existing.rows[0]
+            });
+        }
+
+        if (slotTaken) {
+            await client.query("ROLLBACK");
+            try {
+                await stripe.refunds.create(
+                    { payment_intent: intent.id },
+                    { idempotencyKey: `slot-taken-${intent.id}` }
+                );
+            } catch (refundError) {
+                console.error("Slot-taken Stripe refund failed:", refundError);
+                return res.status(500).json({
+                    message: "This slot was just booked by someone else and the refund could not be confirmed. Please contact support."
+                });
+            }
+            return res.status(409).json({
+                message: "This slot was just booked by someone else. Your payment has been refunded."
+            });
+        }
 
         // 2. Insert confirmed paid booking
         const result = await client.query(
