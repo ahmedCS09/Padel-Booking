@@ -440,7 +440,10 @@ export const confirmInvite = async (req, res) => {
             await createNotification({ userId: effectiveInviterId, title: "Invite Accepted", message: `${accepterName} has accepted your invite for ${tournament?.title}`, type: "invite_accepted", referenceId: Number(tournamentId) })
         }
 
-        const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
+        const clientUrl = (process.env.CLIENT_URL || "https://padel-booking-frontend.onrender.com")
+            .split(",")[0]
+            .trim()
+            .replace(/\/+$/, "");
 
         // If accessed via GET (clicked from email), redirect user to frontend with query params
         if (req.method === "GET") {
