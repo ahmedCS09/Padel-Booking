@@ -314,8 +314,8 @@ export const sendTournamentInvites = async (req, res) => {
             }
         }
 
-        const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
-        const apiUrl = process.env.API_URL || "http://localhost:3000/api";
+        const clientUrl = process.env.CLIENT_URL;
+        const apiUrl = process.env.API_URL;
         const tournamentUrl = `${clientUrl}/tournaments`;
 
         // 3. Send email to each invited teammate (safely in parallel)
@@ -440,10 +440,7 @@ export const confirmInvite = async (req, res) => {
             await createNotification({ userId: effectiveInviterId, title: "Invite Accepted", message: `${accepterName} has accepted your invite for ${tournament?.title}`, type: "invite_accepted", referenceId: Number(tournamentId) })
         }
 
-        const clientUrl = (process.env.CLIENT_URL || "https://padel-booking-frontend.onrender.com")
-            .split(",")[0]
-            .trim()
-            .replace(/\/+$/, "");
+        const clientUrl = process.env.CLIENT_URL;
 
         // If accessed via GET (clicked from email), redirect user to frontend with query params
         if (req.method === "GET") {
